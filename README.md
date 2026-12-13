@@ -4,14 +4,16 @@ Stop [Nova Video Player](https://github.com/nova-video-player/aos-AVP) (`org.cou
 
 `00000.m2ts`, `00001.m2ts`, `00012.mts` … under `BDMV/STREAM/` are not movies. Nova still treats each of them as one, and online scrapers happily return a random poster for `00003.m2ts`. This tool removes those wrong entries from Nova's `media.db` and marks the files as *user-skipped*, so Nova's silent scraper leaves them alone from then on.
 
+Since v1.1.0 fragments below a size threshold (200 MB by default) are also hidden from the library list, so they no longer show up as movies at all, while the real feature files above that threshold stay visible and playable.
+
 No media file is ever touched — only Nova's own database.
 
 ```
-before                         after
------------------------------  -----------------------------
-BDMV/STREAM/00000.m2ts  ->  🎬 wrong poster    ->  (no movie entry)
-BDMV/STREAM/00001.m2ts  ->  🎬 wrong poster    ->  (no movie entry)
-Movies/Interstellar.mkv ->  🎬 correct poster  ->  🎬 correct poster
+                                  before                after
+BDMV/STREAM/00000.m2ts  (48 MB)   wrong poster          hidden, metadata dropped
+BDMV/STREAM/00001.m2ts  (61 MB)   wrong poster          hidden, metadata dropped
+BDMV/STREAM/00002.m2ts  (12 GB)   wrong poster          visible, no rescrape
+Movies/Interstellar.mkv          correct poster         correct poster
 ```
 
 ## Requirements
@@ -22,15 +24,20 @@ Movies/Interstellar.mkv ->  🎬 correct poster  ->  🎬 correct poster
 
 Tested with **Nova Video Player 6.6.13**. Other versions use the same schema in practice, but the script checks the tables and columns first and refuses to touch anything it does not recognize.
 
+Measured on a real library: 5,955 fragments below the 200 MB threshold hidden, 709 fragments at or above it kept visible, and the metadata of 346 normal movies untouched.
+
 ## How it works
 
 Nova stores scraped metadata in the `MOVIE` table and keeps the scraper state for every file in `files.ArchosMediaScraper_id` / `ArchosMediaScraper_type`.
 
-`-1` in those two columns is Nova's *"the user gave up on scraping this one"* marker. Entries carrying it are skipped by the silent scraper — no lookup, no poster, no retry. So the fix is:
+`-1` in those two columns is Nova's *"the user gave up on scraping this one"* marker. Entries carrying it are skipped by the silent scraper — no lookup, no poster, no retry. `Archos_hideFile` and `Archos_hiddenByUser` set to `1` additionally take a file out of the library list, which is how Nova itself stores "hidden by the user".
 
-1. find the files that match the fragment rules (`files._data` contains `/BDMV/STREAM/` or `/STREAM/`, the file name is 4–6 digits plus `.mts`/`.m2ts`),
+So the fix is:
+
+1. find the files that match the fragment rules (`files._data` contains `/BDMV/STREAM/` or `/STREAM/`, the file name is 4–6 digits plus `.mts`/`.m2ts`, and `_size` is below `--size-max`),
 2. delete their rows from `MOVIE` (this removes the wrong poster),
-3. set `ArchosMediaScraper_id = ArchosMediaScraper_type = -1` on those files.
+3. set `ArchosMediaScraper_id = ArchosMediaScraper_type = -1` on every match, small or large,
+4. set `Archos_hideFile = Archos_hiddenByUser = 1` on the matches below `--size-max`, so the fragments disappear from the list. Matches at or above the threshold are the real feature, they keep their visibility and playability and only get the skip marker.
 
 Around that, the script is careful with the database:
 
@@ -93,6 +100,7 @@ Every option is forwarded to the device-side script, so both wrappers accept `--
 | --- | --- | --- |
 | `--dry-run`, `-n` | off | scan and report only, fully read-only |
 | `--rescan` | off | relaunch Nova after the run |
+| `--size-max BYTES` | `209715200` (200 MB) | fragments smaller than this are hidden; larger ones only get the skip marker |
 | `--pkg NAME` | auto-detect | Nova package name |
 | `--db PATH` | `/data/data/<pkg>/databases/media.db` | database to edit |
 | `--backup-dir DIR` | `/sdcard/nova-db-backup` | where backups go |
@@ -133,7 +141,8 @@ Uninstalling Nova, or wiping app data, also restores a clean library, at the cos
 
 ## Known limitations
 
-* **Schema drift.** Nova's tables are internal details and may change. The script checks for `files`, `MOVIE`, and the six columns it needs, and aborts with a message instead of guessing. If a future version renames something, the script needs an update — please open an issue with your Nova version and the offending table/column.
+* **Schema drift.** Nova's tables are internal details and may change. The script checks for `files`, `MOVIE`, and the nine columns it needs, and aborts with a message instead of guessing. If a future version renames something, the script needs an update — please open an issue with your Nova version and the offending table/column.
+* **A manual full rescan in Nova undoes everything.** Nova's own *full rescan* deletes and rebuilds the `files` rows, so every row-level mark is lost — both the `-1` skip marker and the hidden flags. The fragments are then scraped again and reappear. Run the script again after such a rescan: it is idempotent and finishes in about 20 seconds on a library of this size. A future version is planned to install SQLite triggers that survive the rebuild.
 * **Wrong posters already cached in the UI.** Deleting the `MOVIE` rows removes the entries, but Nova may show the old grid until the library is refreshed or Nova is restarted (`--rescan` helps).
 * **Metadata comes back if you rescrape deliberately.** `-1` means "user skipped". Choosing *Scrape* manually on one of those files in Nova will overwrite the marker and the poster returns. Fragment files should not be scraped at all, so this is intended behaviour.
 * **Fragments only.** The rules target `BDMV/STREAM` style disc dumps. A directory of `00001.mkv` files somewhere else is not touched unless you loosen `--path-regex` / `--ext`.
@@ -156,6 +165,10 @@ Provided as is, without warranty. You are editing another application's private 
 
 `BDMV/STREAM/` 下的 `00000.m2ts`、`00001.m2ts`、`00012.mts`…… 并不是影片，但 Nova 会把每一个都当成一部电影去刮削，于是 `00003.m2ts` 也能凭空得到一张海报。本工具把这些错误条目从 Nova 的 `media.db` 里删掉，并把对应文件标成 *用户主动放弃刮削*，之后 Nova 的静默刮削就会跳过它们。
 
+从 v1.1.0 起，体积小于阈值（默认 200MB）的分片还会被隐藏，不再出现在资料库列表里；阈值以上的正片保持可见、可播放。
+
+**注意**：在 Nova 里手动执行“全量重扫”会删除并重建 `files` 行，所有这些行级标记都会被重置、碎片会被重新刮削，重扫后需要再跑一次本脚本（幂等，约 20 秒）。
+
 全程不碰任何媒体文件，只改 Nova 自己的数据库。
 
 ## 前提条件
@@ -166,15 +179,18 @@ Provided as is, without warranty. You are editing another application's private 
 
 已在 **Nova Video Player 6.6.13** 上验证。其它版本实际结构通常一致，但脚本会先检测表和列，遇到不认识的库会直接退出，不会盲改。
 
+实测规模：200MB 阈值以下 5955 个分片被隐藏、709 个阈值以上分片保留可见，346 部正常影片的元数据未受影响。
+
 ## 原理
 
 Nova 把刮削结果存在 `MOVIE` 表里，并在 `files.ArchosMediaScraper_id` / `ArchosMediaScraper_type` 两列记录每个文件的刮削状态。
 
-这两列取 `-1` 就是 Nova 内部的 *“用户主动放弃刮削”* 标记：带这个标记的条目会被静默刮削直接跳过，不再请求、不再生成海报、不再重试。所以处理方式是：
+这两列取 `-1` 就是 Nova 内部的 *“用户主动放弃刮削”* 标记：带这个标记的条目会被静默刮削直接跳过，不再请求、不再生成海报、不再重试。`Archos_hideFile` / `Archos_hiddenByUser` 置 `1` 则是 Nova 自己“用户隐藏”的表示，文件不会出现在资料库列表里。所以处理方式是：
 
-1. 找出命中规则的碎片文件（`files._data` 含 `/BDMV/STREAM/` 或 `/STREAM/`，文件名是 4–6 位数字加 `.mts`/`.m2ts`）；
+1. 找出命中规则的碎片文件（`files._data` 含 `/BDMV/STREAM/` 或 `/STREAM/`，文件名是 4–6 位数字加 `.mts`/`.m2ts`，且 `_size` 小于 `--size-max`）；
 2. 删除它们在 `MOVIE` 表里的行（错误海报随之消失）；
-3. 把这些文件的 `ArchosMediaScraper_id`、`ArchosMediaScraper_type` 置为 `-1`。
+3. 所有命中条目（不分大小）打上 `ArchosMediaScraper_id`、`ArchosMediaScraper_type = -1`；
+4. 阈值以下的小分片再加 `Archos_hideFile = 1`、`Archos_hiddenByUser = 1`，从列表里隐藏；阈值以上的正片不加隐藏，保持可见可播，只打跳过标记。
 
 围绕这个核心，脚本对数据库做了几层保护：
 
@@ -237,6 +253,7 @@ schtasks /Create /SC DAILY /TN "Nova BDMV Clean" /ST 04:00 `
 | --- | --- | --- |
 | `--dry-run`, `-n` | 关 | 只扫描统计，完全只读 |
 | `--rescan` | 关 | 执行完拉起 Nova |
+| `--size-max BYTES` | `209715200`（200MB） | 小于该值的分片会被隐藏，大于等于该值的只打跳过标记 |
 | `--pkg NAME` | 自动探测 | Nova 包名 |
 | `--db PATH` | `/data/data/<pkg>/databases/media.db` | 要改的数据库 |
 | `--backup-dir DIR` | `/sdcard/nova-db-backup` | 备份目录 |
@@ -277,7 +294,8 @@ su -c 'am force-stop org.courville.nova;
 
 ## 已知限制
 
-* **表结构可能变。** Nova 的库表是内部实现，版本升级可能调整。脚本会检测 `files`、`MOVIE` 和它需要的六列，遇到不认识的库直接报错退出而不猜。若某个版本改了名字，需要更新脚本 —— 欢迎带上 Nova 版本和具体表/列开 issue。
+* **表结构可能变。** Nova 的库表是内部实现，版本升级可能调整。脚本会检测 `files`、`MOVIE` 和它需要的九列，遇到不认识的库直接报错退出而不猜。若某个版本改了名字，需要更新脚本 —— 欢迎带上 Nova 版本和具体表/列开 issue。
+* **Nova 的“手动全量重扫”会把这些标记全部冲掉。** 全量重扫会删除并重建 `files` 行，所有行级标记（`-1` 跳过标记和隐藏标记）都会被重置，碎片会被重新刮削、重新出现。重扫之后必须再跑一次本脚本（幂等，同样的库约 20 秒）。后续版本计划用 SQLite 触发器解决这个问题。
 * **界面上可能还留着旧海报。** 删掉 `MOVIE` 行后，Nova 的影片网格可能要等资料库刷新或重启才更新（`--rescan` 有帮助）。
 * **手动刮削会让它回来。** `-1` 的语义是“用户主动跳过”。在 Nova 里对这类文件手动点 *刮削* 会覆盖标记，海报就又回来了 —— 碎片文件本来就不该刮削，这是预期行为。
 * **只针对原盘碎片。** 规则面向 `BDMV/STREAM` 这类结构；放在别处的 `00001.mkv` 不会被处理，除非你放宽 `--path-regex` / `--ext`。

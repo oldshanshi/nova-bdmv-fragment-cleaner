@@ -27,6 +27,7 @@ usage() {
 	echo "  --backup-dir DIR           device-side backup directory"
 	echo "  --dry-run                  only scan and report"
 	echo "  --rescan                   relaunch Nova afterwards"
+	echo "  --size-max BYTES           hide fragments smaller than this (default 200 MB)"
 	echo "  -- ARGS...                 extra arguments for the device script"
 	exit "${1:-0}"
 }
@@ -39,6 +40,7 @@ while [ $# -gt 0 ]; do
 	--backup-dir) DEVICE_ARGS+=("--backup-dir" "$2"); shift 2 ;;
 	--dry-run) DEVICE_ARGS+=("--dry-run"); shift ;;
 	--rescan) DEVICE_ARGS+=("--rescan"); shift ;;
+	--size-max) DEVICE_ARGS+=("--size-max" "$2"); shift 2 ;;
 	--help | -h) usage 0 ;;
 	--) shift; DEVICE_ARGS+=("$@"); break ;;
 	*) echo "unknown option: $1" >&2; usage 2 ;;

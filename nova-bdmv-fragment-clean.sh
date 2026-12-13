@@ -1,9 +1,15 @@
 #!/system/bin/sh
 # =====================================================================
-# nova-bdmv-fragment-clean.sh
+# nova-bdmv-fragment-clean.sh                                   v1.1.0
 #
 # Stops Nova Video Player from scraping Blu-ray disc fragments
 # (BDMV/STREAM/00000.m2ts, 00001.m2ts, ...) into bogus movie posters.
+#
+# Matching rule (all must hold):
+#   1. _data contains /BDMV/STREAM/ or /STREAM/
+#   2. extension is .mts / .m2ts
+#   3. file name is 4 to 6 digits
+#   4. _size < --size-max (default 200 MB, i.e. 209715200 bytes)
 #
 # What it does (device side, must run as root):
 #   1. force-stop Nova so nothing holds media.db
@@ -11,13 +17,19 @@
 #      row counts, and keep only the newest N backups
 #   3. REINDEX the database when its indexes are damaged and refuse to write
 #      unless PRAGMA quick_check comes back "ok"
-#   4. delete the scraped MOVIE rows of the matching fragment files
-#   5. set ArchosMediaScraper_id / ArchosMediaScraper_type = -1 on them, which
-#      is Nova's "user gave up scraping" marker; the silent scraper then skips
-#      those files instead of fetching random posters for them
-#   6. restore owner / SELinux label, verify, optionally relaunch Nova
+#   4. delete the scraped MOVIE rows of the fragments below --size-max, which
+#      is what removes the wrong posters
+#   5. set ArchosMediaScraper_id / ArchosMediaScraper_type = -1 on every match,
+#      Nova's "user gave up scraping" marker, so its silent scraper skips them
+#   6. set Archos_hideFile = 1 and Archos_hiddenByUser = 1 on the fragments
+#      below --size-max so they disappear from the library list; fragments at
+#      or above the threshold are the real feature and stay visible
+#   7. restore owner / SELinux label, verify, optionally relaunch Nova
 #
 # No media file is ever modified. Only Nova's media.db is touched.
+#
+# Note: a manual full rescan in Nova rebuilds the files table and wipes every
+# row level mark, so run this script again afterwards (it is idempotent).
 #
 # Usage:
 #   su -c 'sh nova-bdmv-fragment-clean.sh [options]'
@@ -25,10 +37,12 @@
 #
 # Typical:
 #   su -c 'sh /data/local/tmp/nova-bdmv-fragment-clean.sh --dry-run'
-#   su -c 'sh /data/local/tmp/nova-bdmv-fragment-clean.sh --rescan'
+#   su -c 'sh /data/local/tmp/nova-bdmv-fragment-clean.sh --size-max 52428800'
 # =====================================================================
 
 set -u
+
+VERSION=1.1.0
 
 # ---------------------------------------------------------------- defaults
 PKG=""
@@ -43,6 +57,7 @@ EXTS="m2ts,mts"
 PATH_RE="/(BDMV/)?STREAM/"
 NAME_RE=""
 MAXDEPTH=0
+SIZE_MAX=209715200
 
 TAB=$(printf '\t')
 TMPBASE=/data/local/tmp
@@ -50,7 +65,8 @@ if [ ! -d "$TMPBASE" ] || [ ! -w "$TMPBASE" ]; then
 	TMPBASE=${TMPDIR:-/tmp}
 fi
 TMPSQL="$TMPBASE/nova-bdmv-fix.$$"
-TMPIDS="$TMPBASE/nova-bdmv-ids.$$"
+TMP_ALL="$TMPBASE/nova-bdmv-ids.$$"
+TMP_SMALL="$TMPBASE/nova-bdmv-small.$$"
 
 usage() {
 	cat <<'EOF'
@@ -60,6 +76,8 @@ BDMV/STREAM fragments in Nova Video Player's media.db
 Options:
   --dry-run, -n          scan and report only, never write the database
   --rescan               relaunch Nova afterwards to trigger a rescan
+  --size-max BYTES       fragments smaller than this are hidden from the
+                         library (default: 209715200 = 200 MB)
   --pkg NAME             Nova package name (default: auto-detect)
   --db PATH              media.db path (default: /data/data/<pkg>/databases/media.db)
   --backup-dir DIR       where backups are written (default: /sdcard/nova-db-backup)
@@ -78,6 +96,8 @@ Options:
 
 Notes:
   * must run as root; sqlite3 must exist on the device
+  * compared to Nova's own listing, a full manual rescan rebuilds the files
+    table and clears every mark, so re-run this script after rescraping
   * patterns are POSIX ERE evaluated by awk, so write [.] instead of \. and
     avoid {n,m} intervals on ROMs whose regex engine does not support them
   * dry-run is fully read-only: no backup, no REINDEX, no writes
@@ -94,7 +114,7 @@ need_val() {
 }
 
 cleanup() {
-	rm -f "$TMPSQL" "$TMPIDS" 2>/dev/null
+	rm -f "$TMPSQL" "$TMP_ALL" "$TMP_SMALL" 2>/dev/null
 }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT TERM
@@ -104,6 +124,8 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--dry-run | -n) DRY=1; shift ;;
 	--rescan) RESCAN=1; shift ;;
+	--size-max) need_val "$@"; SIZE_MAX=$2; shift 2 ;;
+	--size-max=*) SIZE_MAX=${1#--size-max=}; shift ;;
 	--pkg) need_val "$@"; PKG=$2; shift 2 ;;
 	--db) need_val "$@"; DBPATH=$2; shift 2 ;;
 	--backup-dir) need_val "$@"; BKDIR=$2; shift 2 ;;
@@ -122,6 +144,10 @@ done
 case "$REINDEX_MODE" in
 auto | always | never) ;;
 *) die "--reindex takes auto, always or never" ;;
+esac
+
+case "$SIZE_MAX" in
+'' | *[!0-9]*) die "--size-max takes a byte count, e.g. --size-max 209715200" ;;
 esac
 
 # ---------------------------------------------------------------- preflight
@@ -170,7 +196,9 @@ case ",$TABLES," in *,files,*) ;; *) die "table 'files' not found, unsupported d
 case ",$TABLES," in *,MOVIE,*) ;; *) die "table 'MOVIE' not found, unsupported database" ;; esac
 
 FILE_COLS=$("$SQLITE" "$DBPATH" "pragma table_info(files);" | cut -d'|' -f2)
-for col in _id _data _display_name media_type ArchosMediaScraper_id ArchosMediaScraper_type; do
+for col in _id _data _display_name _size media_type \
+	ArchosMediaScraper_id ArchosMediaScraper_type \
+	Archos_hideFile Archos_hiddenByUser; do
 	printf '%s\n' "$FILE_COLS" | grep -qx "$col" ||
 		die "column files.$col is missing: this Nova version uses a different schema (report it with your Nova version)"
 done
@@ -178,6 +206,7 @@ MOVIE_COLS=$("$SQLITE" "$DBPATH" "pragma table_info(MOVIE);" | cut -d'|' -f2)
 printf '%s\n' "$MOVIE_COLS" | grep -qx "video_id" ||
 	die "column MOVIE.video_id is missing: unsupported database schema"
 
+echo "nova-bdmv-fragment-clean v$VERSION (size-max=$SIZE_MAX bytes)"
 echo "package       : $PKG"
 echo "database      : $DBPATH"
 echo "backup dir    : $BKDIR (keep $KEEP)"
@@ -187,9 +216,12 @@ echo "media_type    : $MEDIA_TYPE"
 echo
 
 # ------------------------------------------------------------------- scan
-# Fills TMPIDS with the matching file ids and sets SCAN_HITS / SCAN_UNMARKED.
+# Writes the matching ids to TMP_ALL (all matches) and TMP_SMALL (matches
+# below --size-max) and sets SCAN_HITS, SCAN_UNMARKED, SCAN_SMALL,
+# SCAN_TOHIDE and SCAN_BIGHIDDEN.
 scan_matches() {
-	: >"$TMPIDS"
+	: >"$TMP_ALL"
+	: >"$TMP_SMALL"
 	WHERE="1=1"
 	if [ -n "$EXTS" ]; then
 		EXTSQL=""
@@ -206,10 +238,11 @@ scan_matches() {
 	fi
 
 	SUM=$("$SQLITE" -noheader -separator "$TAB" "$DBPATH" \
-		"SELECT f._id, ifnull(f.ArchosMediaScraper_id,0), ifnull(f.ArchosMediaScraper_type,0), f._data, f._display_name FROM files f WHERE $WHERE;" 2>/dev/null |
-		awk -v sep="$TAB" -v idfile="$TMPIDS" -v name_re="$NAME_RE" \
-			-v path_re="$PATH_RE" -v exts="$EXTS" -v maxdepth="$MAXDEPTH" '
-		BEGIN { FS = sep; hits = 0; unmarked = 0 }
+		"SELECT f._id, ifnull(f._size,0), ifnull(f.ArchosMediaScraper_id,0), ifnull(f.ArchosMediaScraper_type,0), ifnull(f.Archos_hideFile,0), ifnull(f.Archos_hiddenByUser,0), f._data, f._display_name FROM files f WHERE $WHERE;" 2>/dev/null |
+		awk -v sep="$TAB" -v allfile="$TMP_ALL" -v smallfile="$TMP_SMALL" \
+			-v name_re="$NAME_RE" -v path_re="$PATH_RE" -v exts="$EXTS" \
+			-v maxdepth="$MAXDEPTH" -v sizemax="$SIZE_MAX" '
+		BEGIN { FS = sep; hits = 0; unmarked = 0; small = 0; tohide = 0; bighidden = 0 }
 
 		function slash_count(s,   i, n) {
 			n = 0
@@ -238,7 +271,7 @@ scan_matches() {
 		}
 
 		{
-			id = $1; name = $5; path = $4
+			id = $1; name = $8; path = $7
 			if (id == "" || name == "" || path == "") next
 			if (!has_ext(name)) next
 			# the rule is also tried on the lowercased name so .M2TS matches
@@ -249,38 +282,54 @@ scan_matches() {
 				if (rest == "" || slash_count(rest) > maxdepth) next
 			}
 			hits++
-			print id > idfile
-			if ($2 != "-1" || $3 != "-1") unmarked++
+			print id > allfile
+			if ($3 != "-1" || $4 != "-1") unmarked++
+			if ($2 + 0 < sizemax) {
+				small++
+				print id > smallfile
+				if ($5 != "1" || $6 != "1") tohide++
+			} else if ($5 != "0" || $6 != "0") {
+				bighidden++
+			}
 		}
 
-		END { printf "%d %d\n", hits, unmarked }
+		END { printf "%d %d %d %d %d\n", hits, unmarked, small, tohide, bighidden }
 	') || die "scan failed, sqlite3 could not read $DBPATH"
 
-	SCAN_HITS=${SUM%% *}
-	SCAN_UNMARKED=${SUM##* }
-	[ -n "$SCAN_HITS" ] || SCAN_HITS=0
-	[ -n "$SCAN_UNMARKED" ] || SCAN_UNMARKED=0
+	[ -n "$SUM" ] || die "scan produced no result"
+	set -- $SUM
+	SCAN_HITS=$1
+	SCAN_UNMARKED=$2
+	SCAN_SMALL=$3
+	SCAN_TOHIDE=$4
+	SCAN_BIGHIDDEN=$5
 }
 
-# Emits chunked SQL over TMPIDS on stdout: "count" mode prints one count per
-# chunk, "fix" mode prints per-chunk statements with result markers.
-emit_chunked_sql() {
-	awk -v mode="$1" -v q="'" '
-		function flush(   s) {
+# Chunked SQL over an id file: "count" prints one MOVIE count per chunk,
+# "delete" drops the scraped rows, "update" runs the given set clause.
+emit_sql() {
+	_mode=$1
+	_file=$2
+	_set=$3
+	_cond=$4
+	_marker=$5
+	awk -v mode="$_mode" -v setc="$_set" -v cond="$_cond" -v marker="$_marker" -v q="'" '
+		function flush() {
 			if (buf == "") return
 			if (mode == "count") {
 				printf "SELECT count(*) FROM MOVIE WHERE video_id IN (%s);\n", buf
-			} else {
+			} else if (mode == "delete") {
 				printf "DELETE FROM MOVIE WHERE video_id IN (%s);\n", buf
 				printf "SELECT %smovie_rows_deleted=%s||changes();\n", q, q
-				printf "UPDATE files SET ArchosMediaScraper_id=-1, ArchosMediaScraper_type=-1 WHERE _id IN (%s) AND (ifnull(ArchosMediaScraper_id,0)<>-1 OR ifnull(ArchosMediaScraper_type,0)<>-1);\n", buf
-				printf "SELECT %sfiles_rows_marked=%s||changes();\n", q, q
+			} else {
+				printf "UPDATE files SET %s WHERE _id IN (%s) AND (%s);\n", setc, buf, cond
+				printf "SELECT %s%s=%s||changes();\n", q, marker, q
 			}
 			buf = ""
 		}
 		NF { buf = (buf == "") ? $1 : buf "," $1; n++; if (n % 400 == 0) flush() }
 		END { flush() }
-	' "$TMPIDS"
+	' "$_file"
 }
 
 sum_column() {
@@ -317,20 +366,24 @@ fixperm() {
 echo "== 2/7 scan =="
 scan_matches
 [ "$SCAN_HITS" = 0 ] && echo "no BDMV/STREAM fragments matched the current rules"
-echo "matching fragments        : $SCAN_HITS"
-echo "still without skip marker : $SCAN_UNMARKED"
+echo "matching fragments          : $SCAN_HITS"
+echo "  below size-max (to hide)  : $SCAN_SMALL"
+echo "  at or above size-max      : $((SCAN_HITS - SCAN_SMALL)) (kept visible)"
+echo "without skip marker         : $SCAN_UNMARKED"
+echo "below size-max still visible: $SCAN_TOHIDE"
+echo "at or above size-max hidden : $SCAN_BIGHIDDEN (expected 0)"
 
 MOVIE_BEFORE=$("$SQLITE" "$DBPATH" "select count(*) from MOVIE;")
 QC_BEFORE=$("$SQLITE" "$DBPATH" "PRAGMA quick_check;" 2>&1 | sed 's/^row [0-9]* //' | sort -u | head -n 3 | tr '\n' ';')
-echo "MOVIE rows (before)       : $MOVIE_BEFORE"
-echo "quick_check (before)      : $QC_BEFORE"
+echo "MOVIE rows (before)         : $MOVIE_BEFORE"
+echo "quick_check (before)        : $QC_BEFORE"
 
 if [ "$DRY" = 1 ]; then
-	if [ "$SCAN_HITS" != 0 ]; then
-		emit_chunked_sql count >"$TMPSQL"
+	if [ "$SCAN_SMALL" != 0 ]; then
+		emit_sql count "$TMP_SMALL" "" "" "" >"$TMPSQL"
 		PENDING=$("$SQLITE" "$DBPATH" <"$TMPSQL" | sum_column)
 		rm -f "$TMPSQL"
-		echo "scraped MOVIE rows to drop: $PENDING"
+		echo "scraped MOVIE rows to drop  : $PENDING"
 	fi
 	echo
 	echo "== dry run: nothing was written =="
@@ -381,7 +434,7 @@ else
 fi
 
 QC_AFTER=$("$SQLITE" "$DBPATH" "PRAGMA quick_check;" 2>&1 | sed 's/^row [0-9]* //' | sort -u | head -n 3 | tr '\n' ';')
-echo "quick_check now           : $QC_AFTER"
+echo "quick_check now             : $QC_AFTER"
 [ "$QC_AFTER" = "ok;" ] || die "quick_check is not ok, refusing to modify (backup: $BK)"
 
 # --------------------------------------------------------------- 5/7 write
@@ -389,7 +442,13 @@ echo "== 5/7 clean scraped metadata =="
 {
 	echo ".bail on"
 	echo "BEGIN IMMEDIATE;"
-	emit_chunked_sql fix
+	emit_sql delete "$TMP_SMALL" "" "" ""
+	emit_sql update "$TMP_ALL" "ArchosMediaScraper_id=-1, ArchosMediaScraper_type=-1" \
+		"ifnull(ArchosMediaScraper_id,0)<>-1 OR ifnull(ArchosMediaScraper_type,0)<>-1" \
+		"files_rows_marked"
+	emit_sql update "$TMP_SMALL" "Archos_hideFile=1, Archos_hiddenByUser=1" \
+		"ifnull(Archos_hideFile,0)<>1 OR ifnull(Archos_hiddenByUser,0)<>1" \
+		"files_rows_hidden"
 	echo "COMMIT;"
 } >"$TMPSQL"
 
@@ -408,24 +467,32 @@ fi
 
 DEL=$(printf '%s\n' "$RES" | sed -n 's/^movie_rows_deleted=//p' | sum_column)
 MRK=$(printf '%s\n' "$RES" | sed -n 's/^files_rows_marked=//p' | sum_column)
-echo "scraped MOVIE rows deleted : $DEL"
-echo "files marked as skipped    : $MRK"
+HID=$(printf '%s\n' "$RES" | sed -n 's/^files_rows_hidden=//p' | sum_column)
+echo "scraped MOVIE rows deleted  : $DEL"
+echo "files marked as skipped     : $MRK"
+echo "fragments hidden from list  : $HID"
 fixperm
 
 # ------------------------------------------------------------ 6/7 verify
 echo "== 6/7 verify =="
 scan_matches
-emit_chunked_sql count >"$TMPSQL"
+emit_sql count "$TMP_SMALL" "" "" "" >"$TMPSQL"
 LEFT=$("$SQLITE" "$DBPATH" <"$TMPSQL" | sum_column)
-rm -f "$TMPSQL"
+HIDE_TOTAL=$("$SQLITE" "$DBPATH" "select count(*) from files where Archos_hideFile=1 and Archos_hiddenByUser=1;")
 MOVIE_AFTER=$("$SQLITE" "$DBPATH" "select count(*) from MOVIE;")
-echo "fragments in the library   : $SCAN_HITS (kept, only their metadata is gone)"
-echo "without skip marker        : $SCAN_UNMARKED (expected 0)"
-echo "scraped rows left for them : $LEFT (expected 0)"
-echo "MOVIE rows (before/after)  : $MOVIE_BEFORE / $MOVIE_AFTER"
-echo "quick_check                : $("$SQLITE" "$DBPATH" "PRAGMA quick_check;" 2>&1 | head -n 1)"
-echo "database owner             : $(stat -c '%u:%g' "$DBPATH")"
-[ "$SCAN_UNMARKED" = 0 ] && [ "$LEFT" = 0 ] ||
+NORMAL=$("$SQLITE" "$DBPATH" "select count(*) from MOVIE m join files f on m.video_id=f._id where not (upper(f._data) LIKE '%/BDMV/STREAM/%' OR upper(f._data) LIKE '%/STREAM/%');")
+rm -f "$TMPSQL"
+echo "fragments matching          : $SCAN_HITS"
+echo "  hidden in the list        : $HIDE_TOTAL"
+echo "  below size-max still shown: $SCAN_TOHIDE (expected 0)"
+echo "  at or above size-max hidden: $SCAN_BIGHIDDEN (expected 0)"
+echo "without skip marker         : $SCAN_UNMARKED (expected 0)"
+echo "scraped rows left for them  : $LEFT (expected 0)"
+echo "MOVIE rows (before/after)   : $MOVIE_BEFORE / $MOVIE_AFTER"
+echo "normal movie rows untouched : $NORMAL"
+echo "quick_check                 : $("$SQLITE" "$DBPATH" "PRAGMA quick_check;" 2>&1 | head -n 1)"
+echo "database owner              : $(stat -c '%u:%g' "$DBPATH")"
+[ "$SCAN_TOHIDE" = 0 ] && [ "$SCAN_BIGHIDDEN" = 0 ] && [ "$SCAN_UNMARKED" = 0 ] && [ "$LEFT" = 0 ] ||
 	echo "warning: some fragments are still not clean, see the numbers above"
 
 # ------------------------------------------------------------ 7/7 rescan
@@ -440,5 +507,10 @@ else
 fi
 
 echo
-echo "rollback:"
+echo "a manual full rescan in Nova rebuilds the files table and clears these"
+echo "marks: run this script again afterwards (it is idempotent)."
+echo
+echo "rollback everything:"
 echo "  su -c 'am force-stop $PKG; cp $BK $DBPATH; rm -f $DBPATH-wal $DBPATH-shm; chown $OWNER $DBPATH; restorecon $DBPATH'"
+echo "only unhide (keep the other marks):"
+echo "  su -c 'sqlite3 $DBPATH \"update files set Archos_hideFile=0, Archos_hiddenByUser=0 where _size < $SIZE_MAX and _display_name like '%.m2ts';\"'"
