@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Languages offered by the in app picker, in display order.
+        "" means "follow the system setting".
+
+        To add a language: translate values/strings.xml into
+        values-<tag>/strings.xml, add the tag below and add a
+        language_name_<tag> entry in values/strings.xml (with the
+        language name written in that language).  No Java change needed.
+    -->
+    <string-array name="language_tags" translatable="false">
+        <item></item>
+        <item>zh-CN</item>
+        <item>zh-TW</item>
+        <item>en</item>
+    </string-array>
+</resources>

@@ -16,7 +16,22 @@ BDMV/STREAM/00002.m2ts  (12 GB)   wrong poster          visible, no rescrape
 Movies/Interstellar.mkv          correct poster         correct poster
 ```
 
-## Requirements
+## Option 1 — Android app (recommended)
+
+Download **[nova-bdmv-cleaner-v1.1.1.apk](https://github.com/oldshanshi/nova-bdmv-fragment-cleaner/releases/latest)** from the releases page and install it on the box itself. No PC, no IP address, no adb.
+
+1. open **Nova Fragment Cleaner** — it scans right away and shows how many fragments exist
+2. **Clean up** → read the confirmation → **Start**: it backs up `media.db`, cleans it and installs the rescan guards
+3. open Nova again: the fragments are gone and the feature files are still there
+4. **Restore** brings back any of the last ten backups if you ever want the old state
+
+The app requests no permissions and has no network access; every privileged step runs through `su`. Root and a `sqlite3` binary are still required, because the database lives in another app's private directory. App details, UI, and how to rebuild it: [android/README.md](android/README.md).
+
+## Option 2 — command line script
+
+Everything below describes the standalone shell script, for headless boxes, for automation, or if you prefer to see exactly what runs on the device.
+
+## Requirements for the script
 
 * Rooted Android device or TV box running Nova Video Player, reachable over `adb` (USB or `adb connect`). You need a working `su` — the database lives in another app's private directory, which a normal app or non-root shell can never modify.
 * A `sqlite3` binary on the device. Most ROMs ship one; if not, install one (for example a Magisk `sqlite3` module) and re-run.
@@ -47,6 +62,11 @@ Around that, the script is careful with the database:
 * wrap all writes in one `BEGIN IMMEDIATE … COMMIT` with `.bail on`, so a failure rolls everything back,
 * restore the original owner (uid:gid) and SELinux label on `media.db`, `-wal` and `-shm`,
 * verify afterwards that zero fragment rows are left, and print the exact rollback command.
+
+After the writes, two triggers are installed **inside** `media.db`:
+
+* `nova_frag_hide_insert` / `nova_frag_hide_update` — whenever Nova inserts or updates a `files` row that matches the rule and is under `--size-max`, SQLite itself forces that row back to `-1 / -1 / hidden`. A manual full rescan rebuilds the `files` table, and the triggers re-hide every fragment it brings back, so the cleanup survives it.
+* They live in the database, not in this script, so they also run when Nova rescrapes without you. Drop them again any time (the script prints the exact command) or skip installing them with `--no-triggers`.
 
 ## Usage
 
@@ -101,6 +121,7 @@ Every option is forwarded to the device-side script, so both wrappers accept `--
 | `--dry-run`, `-n` | off | scan and report only, fully read-only |
 | `--rescan` | off | relaunch Nova after the run |
 | `--size-max BYTES` | `209715200` (200 MB) | fragments smaller than this are hidden; larger ones only get the skip marker |
+| `--no-triggers` | off | do not install / refresh the two rescan guard triggers |
 | `--pkg NAME` | auto-detect | Nova package name |
 | `--db PATH` | `/data/data/<pkg>/databases/media.db` | database to edit |
 | `--backup-dir DIR` | `/sdcard/nova-db-backup` | where backups go |
@@ -142,7 +163,9 @@ Uninstalling Nova, or wiping app data, also restores a clean library, at the cos
 ## Known limitations
 
 * **Schema drift.** Nova's tables are internal details and may change. The script checks for `files`, `MOVIE`, and the nine columns it needs, and aborts with a message instead of guessing. If a future version renames something, the script needs an update — please open an issue with your Nova version and the offending table/column.
-* **A manual full rescan in Nova undoes everything.** Nova's own *full rescan* deletes and rebuilds the `files` rows, so every row-level mark is lost — both the `-1` skip marker and the hidden flags. The fragments are then scraped again and reappear. Run the script again after such a rescan: it is idempotent and finishes in about 20 seconds on a library of this size. A future version is planned to install SQLite triggers that survive the rebuild.
+* **Manual unhide gets pushed back.** Hiding a fragment by hand in Nova only clears `Archos_hideFile`, and the guard trigger immediately writes it hidden again. That is intended behaviour: drop the triggers first if you really want to unhide (the script prints the exact command).
+* **Never open `media.db` with an external `sqlite3` while Nova is scanning.** The two writers can collide and leave a **zero byte database** behind. The script always force-stops Nova and waits for the process to disappear; do the same before poking the database by hand, and restore from `/sdcard/nova-db-backup/` if it ever happens.
+* **Rescan guards need the built-in rules.** The triggers are plain SQL, so they are only installed when the rule set is the default one (`m2ts,mts`, `/(BDMV/)?STREAM/`, 4–6 digits, depth 0, media_type 3). With `--name-regex`, `--path-regex`, `--depth`, `--ext` or `--media-type` they are skipped, and the header line says `rescan guards : no`.
 * **Wrong posters already cached in the UI.** Deleting the `MOVIE` rows removes the entries, but Nova may show the old grid until the library is refreshed or Nova is restarted (`--rescan` helps).
 * **Metadata comes back if you rescrape deliberately.** `-1` means "user skipped". Choosing *Scrape* manually on one of those files in Nova will overwrite the marker and the poster returns. Fragment files should not be scraped at all, so this is intended behaviour.
 * **Fragments only.** The rules target `BDMV/STREAM` style disc dumps. A directory of `00001.mkv` files somewhere else is not touched unless you loosen `--path-regex` / `--ext`.
@@ -171,7 +194,22 @@ Provided as is, without warranty. You are editing another application's private 
 
 全程不碰任何媒体文件，只改 Nova 自己的数据库。
 
-## 前提条件
+## 方式一：Android APP（推荐）
+
+从 Releases 下载 **[nova-bdmv-cleaner-v1.1.1.apk](https://gitee.com/oldshanshi/nova-bdmv-fragment-cleaner/releases)**，直接装到盒子上。不需要电脑、不需要填 IP、不需要 adb。
+
+1. 打开 **Nova 碎片清理**，它会立刻扫描并显示找到多少碎片；
+2. 点 **执行**，看确认框后 **开始**：自动备份 `media.db`、清理、并装上重扫保护；
+3. 再开 Nova：碎片没了，正片还在；
+4. **还原** 可以随时挑最近十份备份里的任意一份恢复。
+
+APP 不申请任何权限、不联网，所有特权操作都走 `su`。仍然需要 root 和 `sqlite3` —— 数据库在别的应用私有目录里。APP 细节、界面和重新构建方法见 [android/README.md](android/README.md)。
+
+## 方式二：命令行脚本
+
+下面讲的是独立的 shell 脚本，适合无头盒子、做自动化，或者你想逐条看清设备上到底跑了什么。
+
+## 前提条件（脚本）
 
 * 已 root 的 Android 设备 / 电视盒子，运行 Nova Video Player，并且能通过 `adb`（USB 或 `adb connect`）访问。必须能用 `su` —— 数据库在别的应用私有目录里，普通应用或无 root 的 shell 完全改不了。
 * 设备上有 `sqlite3`。多数 ROM 自带；没有的话装一个（例如 Magisk 的 `sqlite3` 模块）后重跑。
@@ -200,6 +238,11 @@ Nova 把刮削结果存在 `MOVIE` 表里，并在 `files.ArchosMediaScraper_id`
 * 所有写操作放在一个 `BEGIN IMMEDIATE … COMMIT` 里并开 `.bail on`，出错整笔回滚；
 * 改完把 `media.db`、`-wal`、`-shm` 的属主（uid:gid）和 SELinux 标签恢复回去；
 * 改完复查：命中条数必须为 0，并打印精确的回滚命令。
+
+写完数据之后，会在 `media.db` **内部**装两个触发器：
+
+* `nova_frag_hide_insert` / `nova_frag_hide_update` —— Nova 之后任何一次 `INSERT` 或 `UPDATE` 只要写回一条符合规则、且小于 `--size-max` 的 `files` 行，SQLite 自己就会把它压回 `-1 / -1 / 隐藏`。手动全量重扫会重建 `files` 表，触发器会把重扫带回来的碎片重新隐藏，清理结果因此不会被冲掉。
+* 触发器跟着库走、不依赖本脚本，所以 Nova 自己重扫时同样生效。想移除随时可删（脚本会打印命令），也可以用 `--no-triggers` 跳过安装。
 
 ## 用法
 
@@ -254,6 +297,7 @@ schtasks /Create /SC DAILY /TN "Nova BDMV Clean" /ST 04:00 `
 | `--dry-run`, `-n` | 关 | 只扫描统计，完全只读 |
 | `--rescan` | 关 | 执行完拉起 Nova |
 | `--size-max BYTES` | `209715200`（200MB） | 小于该值的分片会被隐藏，大于等于该值的只打跳过标记 |
+| `--no-triggers` | 关 | 不安装/不刷新那两个重扫保护触发器 |
 | `--pkg NAME` | 自动探测 | Nova 包名 |
 | `--db PATH` | `/data/data/<pkg>/databases/media.db` | 要改的数据库 |
 | `--backup-dir DIR` | `/sdcard/nova-db-backup` | 备份目录 |
@@ -295,7 +339,9 @@ su -c 'am force-stop org.courville.nova;
 ## 已知限制
 
 * **表结构可能变。** Nova 的库表是内部实现，版本升级可能调整。脚本会检测 `files`、`MOVIE` 和它需要的九列，遇到不认识的库直接报错退出而不猜。若某个版本改了名字，需要更新脚本 —— 欢迎带上 Nova 版本和具体表/列开 issue。
-* **Nova 的“手动全量重扫”会把这些标记全部冲掉。** 全量重扫会删除并重建 `files` 行，所有行级标记（`-1` 跳过标记和隐藏标记）都会被重置，碎片会被重新刮削、重新出现。重扫之后必须再跑一次本脚本（幂等，同样的库约 20 秒）。后续版本计划用 SQLite 触发器解决这个问题。
+* **手动取消隐藏会被压回。** 在 Nova 里手动把某个碎片取消隐藏，只会改掉 `Archos_hideFile`，保护触发器会立刻再把它写成隐藏状态 —— 这是预期行为。真要取消，先删触发器（脚本会打印命令）。
+* **Nova 扫描期间不要用外部 `sqlite3` 打开 `media.db`。** 两个写者撞在一起可能留下一个 **0 字节的库**。脚本每次都会先 force-stop Nova 并等进程真正退出；手动操作数据库时也请先退出 Nova，万一中招就用 `/sdcard/nova-db-backup/` 里的备份恢复。
+* **保护触发器只覆盖内置规则。** 触发器是纯 SQL，所以只有规则为默认值（`m2ts,mts`、`/(BDMV/)?STREAM/`、4–6 位数字、深度 0、media_type 3）时才会安装；一旦用了 `--name-regex`、`--path-regex`、`--depth`、`--ext` 或 `--media-type`，就不装触发器，脚本头部会显示 `rescan guards : no`。
 * **界面上可能还留着旧海报。** 删掉 `MOVIE` 行后，Nova 的影片网格可能要等资料库刷新或重启才更新（`--rescan` 有帮助）。
 * **手动刮削会让它回来。** `-1` 的语义是“用户主动跳过”。在 Nova 里对这类文件手动点 *刮削* 会覆盖标记，海报就又回来了 —— 碎片文件本来就不该刮削，这是预期行为。
 * **只针对原盘碎片。** 规则面向 `BDMV/STREAM` 这类结构；放在别处的 `00001.mkv` 不会被处理，除非你放宽 `--path-regex` / `--ext`。

@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # =====================================================================
-# nova-bdmv-fragment-clean.sh                                   v1.1.0
+# nova-bdmv-fragment-clean.sh                                   v1.1.1
 #
 # Stops Nova Video Player from scraping Blu-ray disc fragments
 # (BDMV/STREAM/00000.m2ts, 00001.m2ts, ...) into bogus movie posters.
@@ -24,12 +24,18 @@
 #   6. set Archos_hideFile = 1 and Archos_hiddenByUser = 1 on the fragments
 #      below --size-max so they disappear from the library list; fragments at
 #      or above the threshold are the real feature and stay visible
-#   7. restore owner / SELinux label, verify, optionally relaunch Nova
+#   7. install two triggers inside the database (nova_frag_hide_insert and
+#      nova_frag_hide_update): a later INSERT or UPDATE that brings a matching
+#      small fragment back is forced to skipped + hidden by SQLite itself, so
+#      a full rescan in Nova can no longer undo the cleanup. Skip this with
+#      --no-triggers.
+#   8. restore owner / SELinux label, verify, optionally relaunch Nova
 #
 # No media file is ever modified. Only Nova's media.db is touched.
 #
-# Note: a manual full rescan in Nova rebuilds the files table and wipes every
-# row level mark, so run this script again afterwards (it is idempotent).
+# Note: never open media.db with an external sqlite3 while Nova is scanning,
+# that can leave a zero byte database behind. This script force-stops Nova
+# first and waits for the process to be gone.
 #
 # Usage:
 #   su -c 'sh nova-bdmv-fragment-clean.sh [options]'
@@ -42,7 +48,7 @@
 
 set -u
 
-VERSION=1.1.0
+VERSION=1.1.1
 
 # ---------------------------------------------------------------- defaults
 PKG=""
@@ -58,6 +64,10 @@ PATH_RE="/(BDMV/)?STREAM/"
 NAME_RE=""
 MAXDEPTH=0
 SIZE_MAX=209715200
+TRIGGERS=1
+NAME_DEFAULT=1
+PATH_DEFAULT=1
+DEPTH_DEFAULT=1
 
 TAB=$(printf '\t')
 TMPBASE=/data/local/tmp
@@ -78,6 +88,8 @@ Options:
   --rescan               relaunch Nova afterwards to trigger a rescan
   --size-max BYTES       fragments smaller than this are hidden from the
                          library (default: 209715200 = 200 MB)
+  --no-triggers          do not install the two rescan guard triggers
+                         (nova_frag_hide_insert / nova_frag_hide_update)
   --pkg NAME             Nova package name (default: auto-detect)
   --db PATH              media.db path (default: /data/data/<pkg>/databases/media.db)
   --backup-dir DIR       where backups are written (default: /sdcard/nova-db-backup)
@@ -126,15 +138,16 @@ while [ $# -gt 0 ]; do
 	--rescan) RESCAN=1; shift ;;
 	--size-max) need_val "$@"; SIZE_MAX=$2; shift 2 ;;
 	--size-max=*) SIZE_MAX=${1#--size-max=}; shift ;;
+	--no-triggers) TRIGGERS=0; shift ;;
 	--pkg) need_val "$@"; PKG=$2; shift 2 ;;
 	--db) need_val "$@"; DBPATH=$2; shift 2 ;;
 	--backup-dir) need_val "$@"; BKDIR=$2; shift 2 ;;
 	--keep) need_val "$@"; KEEP=$2; shift 2 ;;
 	--media-type) need_val "$@"; MEDIA_TYPE=$2; shift 2 ;;
 	--ext) need_val "$@"; EXTS=$2; shift 2 ;;
-	--name-regex) need_val "$@"; NAME_RE=$2; shift 2 ;;
-	--path-regex) need_val "$@"; PATH_RE=$2; shift 2 ;;
-	--depth) need_val "$@"; MAXDEPTH=$2; shift 2 ;;
+	--name-regex) need_val "$@"; NAME_RE=$2; NAME_DEFAULT=0; shift 2 ;;
+	--path-regex) need_val "$@"; PATH_RE=$2; PATH_DEFAULT=0; shift 2 ;;
+	--depth) need_val "$@"; MAXDEPTH=$2; DEPTH_DEFAULT=0; shift 2 ;;
 	--reindex) need_val "$@"; REINDEX_MODE=$2; shift 2 ;;
 	--help | -h) usage; exit 0 ;;
 	*) echo "unknown option: $1" >&2; echo "try --help" >&2; exit 2 ;;
@@ -206,6 +219,17 @@ MOVIE_COLS=$("$SQLITE" "$DBPATH" "pragma table_info(MOVIE);" | cut -d'|' -f2)
 printf '%s\n' "$MOVIE_COLS" | grep -qx "video_id" ||
 	die "column MOVIE.video_id is missing: unsupported database schema"
 
+# Triggers are plain SQL, so they can only mirror the built-in rule set. With a
+# custom regex, depth, extension list or media type they are skipped instead of
+# silently guarding the wrong rows.
+TRIGGER_OK=1
+[ "$TRIGGERS" = 1 ] || TRIGGER_OK=0
+[ "$NAME_DEFAULT" = 1 ] || TRIGGER_OK=0
+[ "$PATH_DEFAULT" = 1 ] || TRIGGER_OK=0
+[ "$DEPTH_DEFAULT" = 1 ] || TRIGGER_OK=0
+[ "$EXTS" = "m2ts,mts" ] || TRIGGER_OK=0
+[ "$MEDIA_TYPE" = 3 ] || TRIGGER_OK=0
+
 echo "nova-bdmv-fragment-clean v$VERSION (size-max=$SIZE_MAX bytes)"
 echo "package       : $PKG"
 echo "database      : $DBPATH"
@@ -213,6 +237,11 @@ echo "backup dir    : $BKDIR (keep $KEEP)"
 echo "name rule     : $NAME_RE"
 echo "path rule     : $PATH_RE"
 echo "media_type    : $MEDIA_TYPE"
+if [ "$TRIGGER_OK" = 1 ]; then
+	echo "rescan guards : yes (two triggers inside media.db)"
+else
+	echo "rescan guards : no (rules are not expressible in SQL, or --no-triggers)"
+fi
 echo
 
 # ------------------------------------------------------------------- scan
@@ -336,6 +365,29 @@ sum_column() {
 	awk '{ s += $1 } END { printf "%d", s + 0 }'
 }
 
+# --------------------------------------------------------------- triggers
+# WHEN clause shared by both rescan guards, spelled in plain SQL for the
+# built-in rules (@X@ is the row alias, @SIZE@ the size threshold).
+trigger_when() {
+	sed -e "s|@X@|$1|g" -e "s|@SIZE@|$SIZE_MAX|g" <<'EOF'
+ifnull(@X@.media_type,0)=3
+ AND (upper(@X@._data) LIKE '%/BDMV/STREAM/%' OR upper(@X@._data) LIKE '%/STREAM/%')
+ AND (lower(@X@._display_name) LIKE '%.m2ts' OR lower(@X@._display_name) LIKE '%.mts')
+ AND instr(@X@._display_name,'.')>1
+ AND substr(@X@._display_name,1,instr(@X@._display_name,'.')-1) NOT GLOB '*[^0-9]*'
+ AND length(substr(@X@._display_name,1,instr(@X@._display_name,'.')-1)) BETWEEN 4 AND 6
+ AND ifnull(@X@._size,0) < @SIZE@
+EOF
+}
+
+emit_triggers() {
+	WHEN=$(trigger_when NEW)
+	printf 'DROP TRIGGER IF EXISTS nova_frag_hide_insert;\n'
+	printf 'DROP TRIGGER IF EXISTS nova_frag_hide_update;\n'
+	printf 'CREATE TRIGGER nova_frag_hide_insert AFTER INSERT ON files\nWHEN %s\nBEGIN\n  UPDATE files SET ArchosMediaScraper_id=-1, ArchosMediaScraper_type=-1, Archos_hideFile=1, Archos_hiddenByUser=1 WHERE _id=NEW._id;\nEND;\n' "$WHEN"
+	printf 'CREATE TRIGGER nova_frag_hide_update AFTER UPDATE ON files\nWHEN %s\n AND (ifnull(NEW.ArchosMediaScraper_id,0)<>-1 OR ifnull(NEW.ArchosMediaScraper_type,0)<>-1 OR ifnull(NEW.Archos_hideFile,0)<>1 OR ifnull(NEW.Archos_hiddenByUser,0)<>1)\nBEGIN\n  UPDATE files SET ArchosMediaScraper_id=-1, ArchosMediaScraper_type=-1, Archos_hideFile=1, Archos_hiddenByUser=1 WHERE _id=NEW._id;\nEND;\n' "$WHEN"
+}
+
 # --------------------------------------------------------------- 1/7 stop
 echo "== 1/7 stop Nova =="
 am force-stop "$PKG"
@@ -449,6 +501,9 @@ echo "== 5/7 clean scraped metadata =="
 	emit_sql update "$TMP_SMALL" "Archos_hideFile=1, Archos_hiddenByUser=1" \
 		"ifnull(Archos_hideFile,0)<>1 OR ifnull(Archos_hiddenByUser,0)<>1" \
 		"files_rows_hidden"
+	if [ "$TRIGGER_OK" = 1 ]; then
+		emit_triggers
+	fi
 	echo "COMMIT;"
 } >"$TMPSQL"
 
@@ -490,6 +545,7 @@ echo "without skip marker         : $SCAN_UNMARKED (expected 0)"
 echo "scraped rows left for them  : $LEFT (expected 0)"
 echo "MOVIE rows (before/after)   : $MOVIE_BEFORE / $MOVIE_AFTER"
 echo "normal movie rows untouched : $NORMAL"
+echo "rescan guards installed     : $("$SQLITE" "$DBPATH" "select count(*) from sqlite_master where type='trigger' and name like 'nova_frag_hide%';") of 2"
 echo "quick_check                 : $("$SQLITE" "$DBPATH" "PRAGMA quick_check;" 2>&1 | head -n 1)"
 echo "database owner              : $(stat -c '%u:%g' "$DBPATH")"
 [ "$SCAN_TOHIDE" = 0 ] && [ "$SCAN_BIGHIDDEN" = 0 ] && [ "$SCAN_UNMARKED" = 0 ] && [ "$LEFT" = 0 ] ||
@@ -507,8 +563,10 @@ else
 fi
 
 echo
-echo "a manual full rescan in Nova rebuilds the files table and clears these"
-echo "marks: run this script again afterwards (it is idempotent)."
+echo "a manual full rescan in Nova rebuilds the files table, but the two"
+echo "installed triggers push every matching small fragment straight back to"
+echo "skipped + hidden. To stop that, drop the triggers:"
+echo "  su -c 'sqlite3 $DBPATH \"drop trigger nova_frag_hide_insert; drop trigger nova_frag_hide_update;\"'"
 echo
 echo "rollback everything:"
 echo "  su -c 'am force-stop $PKG; cp $BK $DBPATH; rm -f $DBPATH-wal $DBPATH-shm; chown $OWNER $DBPATH; restorecon $DBPATH'"

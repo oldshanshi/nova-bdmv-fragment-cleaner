@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nova Fragment Cleaner</string>
+    <string name="subtitle">Clears the bogus entries Blu-ray fragments leave in Nova</string>
+
+    <string name="btn_scan">Scan</string>
+    <string name="btn_run">Clean up</string>
+    <string name="btn_restore">Restore</string>
+    <string name="btn_language">Language</string>
+    <string name="hint">← → picks a button, OK confirms. Nothing is ever played.</string>
+    <string name="status_idle">Press Scan to see how many fragments need work.</string>
+
+    <string name="progress_scan">Scanning Nova\'s database (read only)…</string>
+    <string name="progress_run">Cleaning up, please wait (the database is backed up first)…</string>
+    <string name="progress_backups">Reading the backup list…</string>
+    <string name="progress_restore">Restoring the database…</string>
+
+    <string name="info_no_root">No root access yet.\n\nThis tool has to read Nova\'s database, and only root can open it. Open the Magisk app → Superuser, allow “Nova Fragment Cleaner”, then reopen this app.</string>
+    <string name="info_line1">Nova %1$s · %2$s · %3$s</string>
+    <string name="info_line2">Database %1$s (%2$s)</string>
+    <string name="info_line3">Backups %1$s (%2$d kept) · root access</string>
+    <string name="info_triggers_on">Rescan guards installed (2/2) · a new scan cannot bring the fragments back</string>
+    <string name="info_triggers_off">Rescan guards not installed · Clean up installs them, then a new scan stays clean</string>
+    <string name="info_state_running">running</string>
+    <string name="info_state_closed">closed</string>
+    <string name="info_version_unknown">version unknown</string>
+
+    <string name="scan_title">Scan finished (read only, nothing changed)</string>
+    <string name="scan_fragments">Fragments %1$s: under 200 MB %2$s (they get hidden) · feature files %3$s (kept)</string>
+    <string name="scan_pending">To do: remove %1$s scraped entries · hide %2$s · mark %3$s as skipped</string>
+    <string name="scan_quality">Database check %1$s · %2$s movie entries</string>
+    <string name="scan_nova_running">Nova is running, so these numbers may differ slightly from the cleanup run.</string>
+
+    <string name="run_title">Cleanup finished</string>
+    <string name="run_counts">Removed %1$s scraped entries · marked %2$s as skipped · hid %3$s</string>
+    <string name="run_verify">Check: %1$s entries left · %2$s unmarked · %3$s still visible · %4$s feature files hidden (all should be 0)</string>
+    <string name="run_backup">Backup %1$s (%2$s)</string>
+    <string name="run_triggers">Rescan guards %1$d/2 installed</string>
+    <string name="run_footer">Nova was closed. Open it again and the list is clean.</string>
+    <string name="nothing_to_do">Nothing left to clean.\n\nAll %1$s fragments, including the %2$s under 200 MB, have been handled already.</string>
+
+    <string name="confirm_run_title">Run the cleanup?</string>
+    <string name="confirm_run_message">%1$s small fragments will be handled:\n· Nova is closed\n· the database is backed up\n· %2$s wrong scraped entries are removed\n· %3$s fragments are hidden\n· %4$s are marked as skipped\n· two rescan guards are installed, so a new scan cannot bring them back\n\nFeature files (200 MB and up, %5$s of them) stay visible and playable.\nOnly Nova\'s database is touched, never a video file, and Restore can undo it.</string>
+    <string name="confirm_run_triggers_only">The fragments have all been handled already; this run only installs the rescan guards.\n\nNova is closed and the database is backed up first. Continue?</string>
+    <string name="confirm_run_ok">Start</string>
+    <string name="confirm_triggers_title">Install the rescan guards?</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="restore_pick_title">Pick a backup to restore</string>
+    <string name="status_pick_backup">Pick the backup to put back; a cleanup can always be undone.</string>
+    <string name="restore_empty">No backups yet.\n\nEvery cleanup saves one first, inside %1$s.</string>
+    <string name="restore_confirm_title">Restore this backup?</string>
+    <string name="restore_confirm_message">The current database is replaced by:\n\n%1$s\n\nThe hidden and skipped marks added by a cleanup are rolled back and the rescan guards are dropped, so the fragments show up in Nova again. Continue?</string>
+    <string name="restore_ok">Restore</string>
+    <string name="restore_title">Restore finished</string>
+    <string name="restore_source">From %1$s</string>
+    <string name="restore_counts">%1$s (files / movies / posters) · database check %2$s</string>
+    <string name="restore_triggers">Rescan guards removed (%1$d before)</string>
+    <string name="restore_footer">Nova was closed. Open it again to see the result.</string>
+
+    <string name="language_title">Language</string>
+    <string name="language_follow_system">Follow system</string>
+    <string name="language_name_zh_cn">简体中文</string>
+    <string name="language_name_zh_tw">繁體中文</string>
+    <string name="language_name_en">English</string>
+
+    <string name="quality_ok">ok</string>
+    <string name="quality_bad">problem (%1$s)</string>
+    <string name="quality_unknown">unknown</string>
+
+    <string name="err_no_su">Could not run a root command (%1$s).\n\nThis box may have no root manager, and the tool needs root to change Nova\'s database.</string>
+    <string name="err_timeout">The operation timed out.\n\nIf a root prompt is on screen, choose Allow with the remote and try again.</string>
+    <string name="err_root">No root access yet.\n\nOpen the Magisk app → Superuser, allow “Nova Fragment Cleaner”, then reopen this app.</string>
+    <string name="err_sqlite">This box has no sqlite3 command, so Nova\'s database cannot be read.\n\nInstall the sqlite3 module for Magisk (or drop a sqlite3 binary into /data/local/tmp/) and reopen this app.</string>
+    <string name="err_no_nova">Nova Video Player was not found.\n\nInstall Nova, let it scan your library once, then come back.</string>
+    <string name="err_masked">Root works, but Nova\'s data folder is not visible.\n\nOpen Magisk → Settings → Magisk → Mount namespace mode, set it to Global, then reopen this app.</string>
+    <string name="err_no_db">Nova has no library database yet.\n\nScan your library in Nova once, then come back.</string>
+    <string name="err_schema">This Nova version stores its data differently than expected, so nothing was changed.\n\nDetails: %1$s</string>
+    <string name="err_locked">Nova is busy with the database.\n\nClose Nova and try again.</string>
+    <string name="err_corrupt">The database looks damaged, so nothing was changed.\n\nRescan the library in Nova, or restore a backup and let Nova rebuild it.</string>
+    <string name="err_stop_nova">Nova could not be closed.\n\nLeave Nova yourself (back to the home screen) and try again.</string>
+    <string name="err_backup">The backup failed, so the cleanup stopped.\n\nThe database was not changed. This happens when the storage is full or a security app blocks the write.</string>
+    <string name="err_qc">The database indexes still look damaged, so the cleanup stopped.\n\nThe database was not changed. Rescanning the library in Nova usually fixes it.</string>
+    <string name="err_write">The write failed and everything was rolled back, the database is untouched.\n\nDetails: %1$s</string>
+    <string name="err_no_backup">That backup file is gone.\n\nPick another one.</string>
+    <string name="err_restore">The restore failed because the backup could not be read.\n\nTry another backup.</string>
+    <string name="err_read">Reading the database failed.\n\nDetails: %1$s</string>
+    <string name="err_generic">Something went wrong (%1$s).\n\nDetails: %2$s</string>
+</resources>

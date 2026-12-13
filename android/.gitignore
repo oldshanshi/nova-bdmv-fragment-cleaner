@@ -1,0 +1,15 @@
+# build output
+build/
+# the signed APK is attached to the GitHub / Gitee release, not committed
+dist/
+
+# signing material: never commit a private key
+*.jks
+*.keystore
+
+# ide / os noise
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+local.properties

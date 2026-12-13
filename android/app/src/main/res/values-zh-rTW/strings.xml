@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nova 碎片清理</string>
+    <string name="subtitle">清掉藍光原盤小片段在 Nova 裡留下的錯誤條目</string>
+
+    <string name="btn_scan">掃描</string>
+    <string name="btn_run">執行</string>
+    <string name="btn_restore">還原</string>
+    <string name="btn_language">語言</string>
+    <string name="hint">用遙控器 ← → 選擇按鈕，OK 確認。全程不會播放任何內容。</string>
+    <string name="status_idle">點「掃描」，看看有多少片段要處理。</string>
+
+    <string name="progress_scan">正在掃描 Nova 的資料庫（唯讀）…</string>
+    <string name="progress_run">正在清理，請稍等（會先備份資料庫）…</string>
+    <string name="progress_backups">正在讀取備份清單…</string>
+    <string name="progress_restore">正在還原資料庫…</string>
+
+    <string name="info_no_root">還沒取得 root 權限。\n\n這個工具要讀 Nova 的資料庫，一般應用程式碰不到。請在電視盒上打開 Magisk → 超級使用者，允許「Nova 碎片清理」，再重新開啟這個應用程式。</string>
+    <string name="info_line1">Nova %1$s · %2$s · %3$s</string>
+    <string name="info_line2">資料庫 %1$s（%2$s）</string>
+    <string name="info_line3">備份 %1$s（%2$d 份）· root 權限</string>
+    <string name="info_triggers_on">保護觸發器 已安裝（2/2）· 重新掃描也不會再冒出片段</string>
+    <string name="info_triggers_off">保護觸發器 未安裝 · 點「執行」會裝上，之後重新掃描不再冒出片段</string>
+    <string name="info_state_running">執行中</string>
+    <string name="info_state_closed">已關閉</string>
+    <string name="info_version_unknown">版本未知</string>
+
+    <string name="scan_title">掃描完成（唯讀，沒有更動資料庫）</string>
+    <string name="scan_fragments">片段 %1$s 個：小於 200 MB 的 %2$s 個（會隱藏）· 正片 %3$s 個（保留）</string>
+    <string name="scan_pending">待處理：刪除刮削記錄 %1$s 筆 · 隱藏 %2$s 個 · 標記跳過 %3$s 個</string>
+    <string name="scan_quality">資料庫檢查 %1$s · 影片資訊 %2$s 筆</string>
+    <string name="scan_nova_running">Nova 正在執行，數字可能跟實際清理時略有差別。</string>
+
+    <string name="run_title">清理完成</string>
+    <string name="run_counts">刪除刮削記錄 %1$s 筆 · 標記跳過 %2$s 個 · 隱藏 %3$s 個</string>
+    <string name="run_verify">複查：還剩 %1$s 筆記錄 · %2$s 個未標記 · %3$s 個未隱藏 · 正片誤隱藏 %4$s 個（都應該是 0）</string>
+    <string name="run_backup">備份 %1$s（%2$s）</string>
+    <string name="run_triggers">保護觸發器 %1$d/2 已安裝（重掃免疫）</string>
+    <string name="run_footer">Nova 已關閉，重新開啟就能看到乾淨的清單。</string>
+    <string name="nothing_to_do">沒有需要處理的片段了。\n\n共 %1$s 個片段，其中小於 200 MB 的 %2$s 個都已經處理過。</string>
+
+    <string name="confirm_run_title">開始清理？</string>
+    <string name="confirm_run_message">會處理 %1$s 個小片段：\n· 先關閉 Nova\n· 備份資料庫\n· 刪除 %2$s 筆錯誤刮削記錄\n· 隱藏 %3$s 個片段\n· 為 %4$s 個標記跳過\n· 裝上兩個保護觸發器，之後重新掃描也不會再冒出\n\n正片（200 MB 以上，共 %5$s 個）照常顯示、照常播放。\n只更動 Nova 的資料庫，不碰任何影片檔，之後可以用「還原」回復。</string>
+    <string name="confirm_run_triggers_only">片段都已經處理過了，這次只安裝保護觸發器。\n\nNova 會先被關閉，資料庫會先備份一份。要繼續嗎？</string>
+    <string name="confirm_run_ok">開始清理</string>
+    <string name="confirm_triggers_title">安裝保護觸發器？</string>
+    <string name="cancel">取消</string>
+
+    <string name="restore_pick_title">選一份備份來還原</string>
+    <string name="status_pick_backup">挑一份備份覆蓋資料庫，隨時可以還原回去。</string>
+    <string name="restore_empty">還沒有備份。\n\n每次清理前都會自動備份一份，放在 %1$s。</string>
+    <string name="restore_confirm_title">用這份備份覆蓋？</string>
+    <string name="restore_confirm_message">會用這份備份覆蓋目前的資料庫：\n\n%1$s\n\n清理時加的隱藏與跳過標記會一併還原，保護觸發器也會移除，片段會重新出現在 Nova 的清單裡。要繼續嗎？</string>
+    <string name="restore_ok">還原</string>
+    <string name="restore_title">還原完成</string>
+    <string name="restore_source">來自 %1$s</string>
+    <string name="restore_counts">%1$s（檔案 / 影片 / 海報）· 資料庫檢查 %2$s</string>
+    <string name="restore_triggers">保護觸發器已移除（原本 %1$d 個）</string>
+    <string name="restore_footer">Nova 已關閉，重新開啟看看即可。</string>
+
+    <string name="language_title">介面語言</string>
+    <string name="language_follow_system">跟隨系統</string>
+    <string name="language_name_zh_cn">简体中文</string>
+    <string name="language_name_zh_tw">繁體中文</string>
+    <string name="language_name_en">English</string>
+
+    <string name="quality_ok">正常</string>
+    <string name="quality_bad">有問題（%1$s）</string>
+    <string name="quality_unknown">未知</string>
+
+    <string name="err_no_su">root 指令跑不起來（%1$s）。\n\n這台電視盒可能沒有 root 管理器，而這個工具必須有 root 才能更動 Nova 的資料庫。</string>
+    <string name="err_timeout">等太久了，操作沒有完成。\n\n如果畫面上跳出 root 授權視窗，請用遙控器選「允許」再試一次。</string>
+    <string name="err_root">還沒取得 root 權限。\n\n請打開 Magisk → 超級使用者，允許「Nova 碎片清理」，再重新開啟這個應用程式。</string>
+    <string name="err_sqlite">電視盒上缺少 sqlite3，讀不到 Nova 的資料庫。\n\n替 Magisk 裝一個 sqlite3 模組（或把 sqlite3 放到 /data/local/tmp/），再重新開啟這個應用程式。</string>
+    <string name="err_no_nova">找不到 Nova Video Player。\n\n先裝上 Nova，讓它掃描一次媒體庫，再回來。</string>
+    <string name="err_masked">root 有了，但看不到 Nova 的資料目錄。\n\n打開 Magisk → 設定 → Magisk → 掛載命名空間模式，改成「全域」，再重新開啟這個應用程式。</string>
+    <string name="err_no_db">Nova 還沒建立媒體庫資料庫。\n\n先在 Nova 裡掃描一次媒體庫，再回來。</string>
+    <string name="err_schema">這個 Nova 版本儲存資料的方式與預期不同，為了安全沒有做任何更動。\n\n詳情：%1$s</string>
+    <string name="err_locked">Nova 正在使用資料庫。\n\n先把 Nova 關掉，再點一次。</string>
+    <string name="err_corrupt">資料庫狀態異常，為了安全沒有做任何更動。\n\n可以在 Nova 裡重新掃描一次媒體庫，或還原一份備份讓它自己重建。</string>
+    <string name="err_stop_nova">Nova 關不掉。\n\n請自行離開 Nova（回到主畫面），再試一次。</string>
+    <string name="err_backup">備份失敗，所以清理停在這裡。\n\n資料庫沒有被更動。儲存空間不足，或被安全軟體攔住，都會出現這種情況。</string>
+    <string name="err_qc">資料庫索引還是不正常，清理沒有繼續。\n\n資料庫沒有被更動。在 Nova 裡重新掃描一次媒體庫通常就好了。</string>
+    <string name="err_write">寫入失敗，更動已經全部退回，資料庫保持原樣。\n\n詳情：%1$s</string>
+    <string name="err_no_backup">那份備份檔不見了。\n\n換一份備份再試。</string>
+    <string name="err_restore">還原失敗，備份檔讀不出來。\n\n換一份備份再試。</string>
+    <string name="err_read">讀取資料庫失敗。\n\n詳情：%1$s</string>
+    <string name="err_generic">出了點問題（%1$s）。\n\n詳情：%2$s</string>
+</resources>

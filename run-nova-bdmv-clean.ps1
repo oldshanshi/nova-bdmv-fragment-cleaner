@@ -54,6 +54,7 @@ param(
     [string]$BackupDir,
     [switch]$DryRun,
     [switch]$Rescan,
+    [switch]$NoTriggers,
     [long]$SizeMax = 0,
     [string[]]$ExtraArgs = @(),
     [string]$RemotePath = '/data/local/tmp/nova-bdmv-fragment-clean.sh'
@@ -88,6 +89,7 @@ if ($state -notmatch '^device') { throw "device $Serial is not ready: $state" }
 $argList = @()
 if ($DryRun) { $argList += '--dry-run' }
 if ($Rescan) { $argList += '--rescan' }
+if ($NoTriggers) { $argList += '--no-triggers' }
 if ($SizeMax -gt 0) { $argList += @('--size-max', "$SizeMax") }
 if ($Package) { $argList += @('--pkg', $Package) }
 if ($BackupDir) { $argList += @('--backup-dir', $BackupDir) }
