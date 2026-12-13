@@ -1,0 +1,14 @@
+# database copies and backups never belong in the repo
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+nova-media-*.db
+
+# logs
+*.log
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
