@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://oldshanshi.github.io/nova-bdmv-fragment-cleaner/sitemap.xml

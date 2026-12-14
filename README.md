@@ -1,12 +1,25 @@
 # Nova BDMV Fragment Cleaner
 
-Stop [Nova Video Player](https://github.com/nova-video-player/aos-AVP) (`org.courville.nova`) from scraping the numbered fragments of a Blu-ray disc image into bogus movie posters.
+简体中文 · [English](#what-this-solves) · [项目介绍页](https://oldshanshi.github.io/nova-bdmv-fragment-cleaner/)
 
-`00000.m2ts`, `00001.m2ts`, `00012.mts` … under `BDMV/STREAM/` are not movies. Nova still treats each of them as one, and online scrapers happily return a random poster for `00003.m2ts`. This tool removes those wrong entries from Nova's `media.db` and marks the files as *user-skipped*, so Nova's silent scraper leaves them alone from then on.
+## 这个工具解决什么问题
+
+用 [Nova Video Player](https://github.com/nova-video-player/aos-AVP)（`org.courville.nova`）在电视盒子或安卓播放器上看蓝光原盘（BDMV），多半会撞上一件事：`BDMV/STREAM/` 下的 `00000.m2ts`、`00001.m2ts`、`00012.mts` 这些分片文件，被 Nova 当成一部部独立的电影去刮削 —— 资料库凭空多出几十上百个条目，海报、片名、年份全错，常见的是把某个分片识别成写真、纪录片或者毫不相干的老片。
+
+本工具只改 Nova 自己的数据库 `media.db`：删掉这些错误的刮削条目（错误海报随之消失），把碎片文件标成"用户主动跳过刮削"，体积小的碎片再从资料库里隐藏。**不碰任何媒体文件，也不改 Nova 的代码。** 两种用法：装一个 APK 在盒子上点两下，或者在电脑上通过 ADB + root 跑脚本。
+
+* 蓝光原盘 / BDMV / STREAM 目录被拆成一堆"电影"
+* `00003.m2ts` 这类文件被识别成写真、演唱会、老电影
+* 满屏重复错乱的海报，正常影片混在里面找不着
+* 手动删了、或者 Nova 全量重扫之后，错误海报又全部回来
+
+## What this solves
+
+If you play Blu-ray disc images (BDMV) with Nova Video Player (`org.courville.nova`) on an Android TV box, you have probably hit this: the numbered stream files under `BDMV/STREAM/` — `00000.m2ts`, `00001.m2ts`, `00012.mts` — are treated as separate movies, so scraping invents a poster, title and year for each one. The library fills up with dozens of wrong entries and the real movies get lost between them.
+
+This tool edits only Nova's own `media.db`: it removes the wrong scraped rows and marks the fragments as *user-skipped* so Nova's silent scraper leaves them alone. No media file is ever touched.
 
 Since v1.1.0 fragments below a size threshold (200 MB by default) are also hidden from the library list, so they no longer show up as movies at all, while the real feature files above that threshold stay visible and playable.
-
-No media file is ever touched — only Nova's own database.
 
 ```
                                   before                after
@@ -182,13 +195,9 @@ Provided as is, without warranty. You are editing another application's private 
 
 ---
 
-# 中文说明
+# 中文详细说明
 
-让 [Nova Video Player](https://github.com/nova-video-player/aos-AVP)（`org.courville.nova`）不再把蓝光原盘里的分片文件刮削成张冠李戴的海报。
-
-`BDMV/STREAM/` 下的 `00000.m2ts`、`00001.m2ts`、`00012.mts`…… 并不是影片，但 Nova 会把每一个都当成一部电影去刮削，于是 `00003.m2ts` 也能凭空得到一张海报。本工具把这些错误条目从 Nova 的 `media.db` 里删掉，并把对应文件标成 *用户主动放弃刮削*，之后 Nova 的静默刮削就会跳过它们。
-
-从 v1.1.0 起，体积小于阈值（默认 200MB）的分片还会被隐藏，不再出现在资料库列表里；阈值以上的正片保持可见、可播放。
+上面已经讲清了它解决什么问题，这里是完整的中文文档。
 
 **注意**：在 Nova 里手动执行“全量重扫”会删除并重建 `files` 行，所有这些行级标记都会被重置、碎片会被重新刮削，重扫后需要再跑一次本脚本（幂等，约 20 秒）。
 

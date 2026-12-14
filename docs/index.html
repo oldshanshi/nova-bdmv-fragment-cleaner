@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>蓝光原盘 BDMV 刮削出错误海报？Nova Video Player 碎片清理工具（media.db / m2ts）</title>
+<meta name="description" content="Nova Video Player 把蓝光原盘 BDMV/STREAM 下的 00000.m2ts、00012.mts 当成电影去刮削，资料库里因此出现一堆错误海报，甚至把分片识别成写真。本工具清理 media.db 里的错误条目、把碎片标成用户跳过，并在 Nova 重扫后继续生效。提供 Android 盒子 App 与 ADB + root 脚本两种用法。">
+<meta name="keywords" content="蓝光原盘,BDMV,STREAM,m2ts,刮削,错误海报,海报错乱,写真,Nova Video Player,media.db,root,ADB,电视盒子,安卓播放器,海报修复">
+<meta name="robots" content="index,follow">
+<link rel="canonical" href="https://oldshanshi.github.io/nova-bdmv-fragment-cleaner/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="蓝光原盘 BDMV 刮削出错误海报？Nova Video Player 碎片清理工具">
+<meta property="og:description" content="清理 Nova Video Player 因刮削 BDMV/STREAM 分片（00000.m2ts）而产生的错误海报与错误条目，防止重扫后复发。">
+<meta property="og:url" content="https://oldshanshi.github.io/nova-bdmv-fragment-cleaner/">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:locale:alternate" content="en_US">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Nova BDMV Fragment Cleaner",
+  "alternateName": "Nova 碎片清理 / Nova Video Player BDMV 错误海报清理工具",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Android",
+  "description": "删除 Nova Video Player 因刮削蓝光原盘 BDMV/STREAM 分片（00000.m2ts、*.mts）而产生的错误海报与错误条目，并把碎片标记为用户跳过，防止资料库重扫后再次出现。",
+  "inLanguage": ["zh-CN", "en"],
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CNY" },
+  "license": "https://github.com/oldshanshi/nova-bdmv-fragment-cleaner/blob/main/LICENSE",
+  "codeRepository": "https://github.com/oldshanshi/nova-bdmv-fragment-cleaner",
+  "downloadUrl": "https://github.com/oldshanshi/nova-bdmv-fragment-cleaner/releases/latest",
+  "softwareRequirements": "root、sqlite3、adb（脚本）；仅需 root 与 sqlite3（App）"
+}
+</script>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0 1.25rem 4rem;
+    font: 16px/1.75 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    max-width: 46rem; margin-inline: auto; color: #1b1b1f; background: #fff;
+  }
+  header { padding: 2.5rem 0 1rem; border-bottom: 1px solid #e6e6ea; }
+  h1 { font-size: 1.6rem; line-height: 1.35; margin: 0 0 .6rem; }
+  h2 { font-size: 1.15rem; margin: 2.2rem 0 .6rem; }
+  p, li { color: #33333a; }
+  .lead { font-size: 1.02rem; color: #44444c; }
+  pre { background: #f6f6f8; padding: .9rem 1rem; overflow-x: auto; border-radius: 6px; font-size: .84rem; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; }
+  .cta { display: inline-block; margin: .8rem .6rem .2rem 0; padding: .55rem 1.1rem; border-radius: 6px;
+         background: #2f6feb; color: #fff; text-decoration: none; font-weight: 600; }
+  .cta.secondary { background: #eef1f7; color: #223; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+  th, td { border: 1px solid #e2e2e8; padding: .45rem .6rem; text-align: left; }
+  th { background: #f7f7fa; }
+  details { border: 1px solid #e6e6ea; border-radius: 6px; padding: .6rem .9rem; margin: .6rem 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #e6e6ea; font-size: .85rem; color: #6b6b75; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #131316; color: #e8e8ee; }
+    p, li { color: #c9c9d2; }
+    .lead { color: #b8b8c2; }
+    pre { background: #1d1d22; }
+    th, td { border-color: #2c2c33; }
+    th { background: #1d1d22; }
+    details { border-color: #2c2c33; }
+    header, footer { border-color: #2c2c33; }
+    .cta.secondary { background: #23232a; color: #e8e8ee; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>蓝光原盘 BDMV 被刮削成错误海报？把 Nova 资料库里的假电影清掉</h1>
+  <p class="lead">Nova Video Player（<code>org.courville.nova</code>）会把 <code>BDMV/STREAM/</code> 下的
+  <code>00000.m2ts</code>、<code>00001.m2ts</code>、<code>00012.mts</code> 当成一部部独立电影去刮削，
+  于是资料库里冒出一堆张冠李戴的海报，常见的还有把某个分片识别成写真、演唱会或毫不相干的老片。
+  本工具清理 Nova 自己的 <code>media.db</code>，错误条目和海报一起消失，重扫后也不会再回来。</p>
+  <a class="cta" href="https://github.com/oldshanshi/nova-bdmv-fragment-cleaner/releases/latest">下载 Android App</a>
+  <a class="cta secondary" href="https://github.com/oldshanshi/nova-bdmv-fragment-cleaner">查看源码 / 脚本用法</a>
+  <a class="cta secondary" href="https://gitee.com/oldshanshi/nova-bdmv-fragment-cleaner">Gitee 镜像</a>
+</header>
+
+<h2>你可能正遇到这些情况</h2>
+<ul>
+  <li>一个原盘文件夹进去，资料库里多出几十上百个条目，海报全是错的；</li>
+  <li><code>00003.m2ts</code> 被识别成一部写真、纪录片或者电视剧；</li>
+  <li>同一个原盘的正片和碎片混在一起，找片全靠翻；</li>
+  <li>在 Nova 里手动删掉、或者做一次“全量重扫”，错误海报又全部回来了。</li>
+</ul>
+
+<h2>为什么会出现错误海报</h2>
+<p>蓝光原盘（BDMV）的正片被切成大量 <code>.m2ts</code> / <code>.mts</code> 分片，文件名通常就是
+<code>00000</code> 到 <code>99999</code> 的数字。Nova 在扫描时把它们当作独立视频文件，
+刮削器拿到的又是“00003”这种毫无意义的文件名，于是按 TMDB / TVDB 的模糊匹配随便返回一张海报 ——
+结果就是封面、标题、简介、年份全部不可信。</p>
+<p>更麻烦的是这些条目是 Nova 正常写入 <code>media.db</code> 的，删掉文件没用：下次重扫，
+<code>files</code> 表被重建，碎片连同错误海报一起回来。</p>
+
+<h2>这个工具做了什么</h2>
+<ol>
+  <li>识别命中规则的碎片（路径含 <code>/BDMV/STREAM/</code>、文件名是 4–6 位数字 + <code>.mts/.m2ts</code>）；</li>
+  <li>从 <code>MOVIE</code> 表删掉它们的刮削结果 —— 错误海报消失；</li>
+  <li>把这些文件的刮削状态写成 Nova 内部的“用户主动跳过”（<code>-1</code>），静默刮削不再重试；</li>
+  <li>小于 200 MB 的碎片再从资料库列表里隐藏；阈值以上的正片保持可见、可播放；</li>
+  <li>在 <code>media.db</code> 里安装两个触发器，Nova 之后的重扫、自动刮削都绕不过它们。</li>
+</ol>
+<p>全程只改 Nova 自己的数据库，不动任何媒体文件，也不改 Nova 的代码。动手前自动备份，
+支持一键还原到最近十份备份中的任意一份。</p>
+
+<h2>怎么用</h2>
+<table>
+  <tr><th>方式</th><th>适合</th><th>需要</th></tr>
+  <tr>
+    <td>Android App</td>
+    <td>电视盒子 / 安卓播放器上直接点两下</td>
+    <td>root + 设备自带 <code>sqlite3</code>，不用电脑、不用 ADB</td>
+  </tr>
+  <tr>
+    <td>命令行脚本</td>
+    <td>无头盒子、批量处理、想看清每一步在改什么</td>
+    <td>电脑上的 <code>adb</code>、设备上的 <code>su</code> 和 <code>sqlite3</code></td>
+  </tr>
+</table>
+<pre><code># 干跑：只统计，不写库
+./run-nova-bdmv-clean.sh --serial 192.168.1.50:5555 --dry-run
+
+# 正式执行，并拉起 Nova 刷新资料库
+./run-nova-bdmv-clean.sh --serial 192.168.1.50:5555 --rescan</code></pre>
+<p>Windows 下把脚本换成 <code>.\run-nova-bdmv-clean.ps1 -Serial 192.168.1.50:5555</code> 即可。
+完整参数、原理、备份与回滚说明见
+<a href="https://github.com/oldshanshi/nova-bdmv-fragment-cleaner#readme">README</a>。</p>
+
+<h2>常见问题</h2>
+<details>
+  <summary>为什么 BDMV/STREAM 里的 m2ts 会被识别成电影？</summary>
+  <p>Nova 按文件扫描媒体库，<code>.m2ts</code> / <code>.mts</code> 在它的支持列表里，分片文件名又是纯数字，
+  刮削器只能按文件名和时长去猜，猜错就会返回一张不相干的海报。碎片本来不该被刮削，所以正确的做法是
+  把它们从刮削范围里摘掉，而不是逐个改海报。</p>
+</details>
+<details>
+  <summary>必须 root 吗？</summary>
+  <p>必须。<code>media.db</code> 位于 <code>/data/data/org.courville.nova/databases/</code>，
+  是另一个应用的私有目录，普通应用和非 root 的 shell 都没有写权限。App 和脚本都会通过 <code>su</code> 执行。</p>
+</details>
+<details>
+  <summary>会删我的视频文件吗？</summary>
+  <p>不会。工具只删除 <code>media.db</code> 里的刮削记录并设置状态位，媒体文件原样保留。
+  动手前还会把整个数据库备份到 <code>/sdcard/nova-db-backup</code>。</p>
+</details>
+<details>
+  <summary>清理完，Nova 重扫会不会又全部回来？</summary>
+  <p>不会。工具会在数据库里装 <code>nova_frag_hide_insert</code> / <code>nova_frag_hide_update</code>
+  两个触发器，重扫重建 <code>files</code> 表时，SQLite 自己会把符合规则的碎片重新压回“跳过 + 隐藏”。</p>
+</details>
+<details>
+  <summary>正片会不会被误伤？</summary>
+  <p>默认只处理 200 MB 以下的碎片；阈值以上的文件保持可见可播放，只打“跳过刮削”标记。
+  实测一个库：隐藏 5,955 个碎片，保留 709 个大文件，346 部正常影片的元数据没有被碰。</p>
+</details>
+
+<h2>English summary</h2>
+<p>Nova Video Player scrapes every numbered fragment under <code>BDMV/STREAM/</code>
+(<code>00000.m2ts</code>, <code>00012.mts</code> …) as if it were a movie, so the library fills up with
+wrong posters and bogus titles. This tool edits only Nova's <code>media.db</code>: it deletes the wrong
+scraped rows, marks the fragments as user-skipped, hides the small ones, and installs rescan guards so a
+full rescan cannot bring them back. No media file is touched. An Android app runs on the box itself; a
+shell/PowerShell script drives the same logic over ADB with root.</p>
+
+<footer>
+  <p>Nova BDMV Fragment Cleaner · MIT License ·
+  <a href="https://github.com/oldshanshi/nova-bdmv-fragment-cleaner">GitHub</a> ·
+  <a href="https://gitee.com/oldshanshi/nova-bdmv-fragment-cleaner">Gitee</a> ·
+  更新于 2026-12-14</p>
+</footer>
+</body>
+</html>
